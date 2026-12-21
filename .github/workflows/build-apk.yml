@@ -1,0 +1,68 @@
+name: Build Sheru Desi Rally APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Accept preinstalled Android SDK licenses
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+
+      - name: Install Pillow for App Icon patching
+        run: python3 -m pip install --quiet pillow
+
+      - name: Prepare project files
+        run: |
+          mkdir -p www
+          cp index.html www/index.html
+          python3 -c 'import json; json.dump({"name":"sheru-desi-rally","version":"2.0.0","private":True,"dependencies":{"@capacitor/core":"^6.1.2","@capacitor/android":"^6.1.2","@capacitor-community/admob":"^6.2.0"},"devDependencies":{"@capacitor/cli":"^6.1.2"}}, open("package.json","w"), indent=2)'
+          python3 -c 'import json; json.dump({"appId":"com.amar.sherudesirally","appName":"Sheru Desi Rally","webDir":"www","bundledWebRuntime":False,"android":{"backgroundColor":"#0f172a","allowMixedContent":False},"plugins":{"AdMob":{"appId":"ca-app-pub-2265055920929121~5593044236"}}}, open("capacitor.config.json","w"), indent=2)'
+          python3 -c 'import json; json.dump({"name":"Sheru Desi Rally","short_name":"Sheru Rally","start_url":"./index.html","display":"fullscreen","orientation":"landscape","background_color":"#0f172a","theme_color":"#0f172a"}, open("www/manifest.json","w"), indent=2)'
+
+      - name: Install Capacitor & AdMob packages
+        run: npm install --no-audit --no-fund
+
+      - name: Create Android platform
+        run: npx cap add android
+
+      - name: Patch Manifest, Version 2 & Custom Sheru Icon
+        run: python3 patch_manifest.py
+
+      - name: Sync web assets & AdMob plugin to Android
+        run: npx cap sync android
+
+      - name: Build installable Android APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sheru-Desi-Rally-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
